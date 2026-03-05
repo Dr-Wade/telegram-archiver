@@ -1,0 +1,18 @@
+# Credentials
+.env
+
+# Telethon session files
+*.session
+*.session-journal
+
+# Downloaded archive
+archive/
+
+# Python virtual environment
+venv/
+archiver/
+__pycache__/
+*.py[cod]
+*.pyo
+.Python
+pip-log.txt
