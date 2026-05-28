@@ -56,16 +56,25 @@ def get_filename(message) -> str:
     return f"{date_prefix}_unknown_{message.id}.bin"
 
 
+def _entity_label(entity) -> str:
+    """Return a human-readable label for a User, Chat, or Channel."""
+    if getattr(entity, "title", None):
+        return entity.title
+    first = getattr(entity, "first_name", "") or ""
+    last = getattr(entity, "last_name", "") or ""
+    name = f"{first} {last}".strip()
+    username = getattr(entity, "username", None)
+    if username:
+        name = f"{name} (@{username})" if name else f"@{username}"
+    return name or "(unknown)"
+
+
 async def list_chats(client: TelegramClient) -> None:
-    """List all accessible groups and channels."""
-    log.info("Your accessible groups/channels:")
+    """List all accessible dialogs (DMs, groups, channels)."""
+    log.info("Your accessible chats:")
     async for dialog in client.iter_dialogs():
         entity = dialog.entity
-        if not hasattr(entity, "title"):
-            continue
-        title = entity.title
-        entity_id = entity.id
-        log.info("  %s (ID: %d)", title, entity_id)
+        log.info("  %s (ID: %d)", _entity_label(entity), entity.id)
 
 
 async def archive(client: TelegramClient, group: str, output_dir: Path,
@@ -76,25 +85,38 @@ async def archive(client: TelegramClient, group: str, output_dir: Path,
 
     log.info("Resolving entity: %s", group)
     entity = None
-    
-    # Try direct lookup first (username or ID)
-    try:
-        entity = await client.get_entity(group)
-    except ValueError:
-        pass
-    
-    # If not found, try matching by group name
-    if not entity:
-        async for dialog in client.iter_dialogs():
-            if hasattr(dialog.entity, "title") and dialog.entity.title == group:
-                entity = dialog.entity
+
+    # Numeric IDs need the dialog cache to be populated before get_entity()
+    # can resolve them — otherwise Telethon raises ValueError. Walking
+    # iter_dialogs() warms the cache and also lets us match DMs by name/username.
+    is_numeric = group.lstrip("-").isdigit()
+    target_id = int(group) if is_numeric else None
+
+    async for dialog in client.iter_dialogs():
+        e = dialog.entity
+        if target_id is not None and e.id == target_id:
+            entity = e
+            break
+        if target_id is None:
+            if getattr(e, "title", None) == group:
+                entity = e
                 break
-    
+            if getattr(e, "username", None) == group.lstrip("@"):
+                entity = e
+                break
+
+    # Fallback: try direct lookup (handles usernames not in recent dialogs)
+    if not entity and not is_numeric:
+        try:
+            entity = await client.get_entity(group)
+        except ValueError:
+            pass
+
     if not entity:
-        log.error("Cannot find group '%s'. Run with --list-chats to see your accessible groups.", group)
+        log.error("Cannot find chat '%s'. Run with --list-chats to see your accessible chats.", group)
         sys.exit(1)
-    
-    group_title = getattr(entity, "title", group)
+
+    group_title = _entity_label(entity)
     log.info("Archiving from: %s", group_title)
     
     output_dir = output_dir / group_title

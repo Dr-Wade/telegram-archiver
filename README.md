@@ -31,7 +31,7 @@ pip install -r requirements.txt
 ### 3. Configure credentials
 
 Copy `.env.example` to `.env` and fill in your values:
-
+pip
 ```bash
 cp .env.example .env
 ```
